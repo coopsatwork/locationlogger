@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check-In Locations Map</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        background-color: #f4f6f8;
+      }
+      header {
+        background: #ffffff;
+        padding: 12px 20px;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        z-index: 1000;
+      }
+      .nav-group { display: flex; align-items: center; gap: 16px; }
+      h1 { font-size: 18px; margin: 0; color: #1a73e8; }
+      a.nav-link {
+        font-size: 14px;
+        color: #1a73e8;
+        text-decoration: none;
+        font-weight: 500;
+        padding: 6px 12px;
+        border: 1px solid #dadce0;
+        border-radius: 6px;
+      }
+      a.nav-link:hover { background-color: #f1f3f4; }
+      .auth-controls { display: flex; align-items: center; gap: 12px; }
+      .status { font-size: 13px; color: #5f6368; }
+      .denied { color: #d93025; font-weight: 600; }
+      .approved { color: #188038; font-weight: 600; }
+      button.refresh-btn {
+        background-color: #1a73e8;
+        color: white;
+        border: none;
+        padding: 7px 14px;
+        font-size: 13px;
+        font-weight: 600;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      button.refresh-btn:disabled { background-color: #dadce0; color: #80868b; cursor: not-allowed; }
+      #map { flex: 1; width: 100%; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="nav-group">
+        <h1>Check-In Map</h1>
+        <a href="index.html" class="nav-link">← Back to Check-In</a>
+      </div>
+      <div class="auth-controls">
+        <div id="googleBtnContainer"></div>
+        <span class="status" id="userStatus">Sign in to load map pins.</span>
+        <button id="refreshBtn" class="refresh-btn" onclick="loadPins()" style="display:none;">Refresh Pins</button>
+      </div>
+    </header>
+
+    <div id="map"></div>
+
+    <script>
+
+      // 1. Replace with the prefix of your Google Cloud OAuth Client ID (before .apps.googleusercontent.com)
+      const CLIENT_ID_PREFIX = "342927820046-onl0i1f8nu8km5mpdfrdoaiurke255pu";
+      
+      // 2. Replace with the deployment ID from your Apps Script URL (the long string between /s/ and /exec)
+      const APPS_SCRIPT_DEPLOYMENT_ID = "AKfycbyJB2oDnYTmGQ_qWUR187Xn2uNwXuFBJwqKlTa-RX-M_JV8Gl81RJWSE5Qja5PrPI2E";
+
+      const CLIENT_ID = CLIENT_ID_PREFIX + ".apps.googleusercontent.com";
+      const WEB_APP_URL = "https://" + "script." + "google.com" + "/macros/s/" + APPS_SCRIPT_DEPLOYMENT_ID + "/exec";
+      let userIdToken = null;
+      let map = null;
+      let markersLayer = null;
+
+      // Dynamically load Leaflet CSS & JS + Google Identity Services
+      window.onload = function() {
+        const leafletCss = document.createElement('link');
+        leafletCss.rel = 'stylesheet';
+        leafletCss.href = "https://" + "unpkg." + "com" + "/leaflet@1.9.4/dist/leaflet.css";
+        document.head.appendChild(leafletCss);
+
+        const leafletJs = document.createElement('script');
+        leafletJs.src = "https://" + "unpkg." + "com" + "/leaflet@1.9.4/dist/leaflet.js";
+        leafletJs.onload = initMap;
+        document.head.appendChild(leafletJs);
+
+        const gsiScript = document.createElement('script');
+        gsiScript.src = "https://" + "accounts." + "google.com" + "/gsi/client";
+        gsiScript.async = true;
+        gsiScript.defer = true;
+        gsiScript.onload = initGoogleSignIn;
+        document.head.appendChild(gsiScript);
+      };
+
+      function initMap() {
+        // Default view centered on the UK
+        map = L.map('map').setView([54.5, -2.5], 6);
+        const tileUrl = "https://" + "{s}.tile.openstreetmap.org" + "/{z}/{x}/{y}.png";
+        L.tileLayer(tileUrl, {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(map);
+        markersLayer = L.layerGroup().addTo(map);
+      }
+
+      function initGoogleSignIn() {
+        google.accounts.id.initialize({
+          client_id: CLIENT_ID,
+          callback: handleCredentialResponse,
+          auto_select: true
+        });
+
+        google.accounts.id.renderButton(
+          document.getElementById("googleBtnContainer"),
+          { theme: "outline", size: "medium" }
+        );
+      }
+
+      async function handleCredentialResponse(response) {
+        userIdToken = response.credential;
+        document.getElementById('googleBtnContainer').style.display = "none";
+        await loadPins();
+      }
+
+      async function loadPins() {
+        const statusEl = document.getElementById('userStatus');
+        const refreshBtn = document.getElementById('refreshBtn');
+
+        if (!userIdToken) return;
+
+        statusEl.className = "status";
+        statusEl.textContent = "Loading pins...";
+        refreshBtn.disabled = true;
+
+        try {
+          const response = await fetch(WEB_APP_URL, {
+            method: "POST",
+            body: JSON.stringify({
+              action: "getLocations",
+              idToken: userIdToken
+            })
+          });
+          const res = await response.json();
+
+          if (!res.allowed) {
+            statusEl.className = "status denied";
+            statusEl.textContent = res.error || "Access denied.";
+            return;
+          }
+
+          statusEl.className = "status approved";
+          statusEl.textContent = `${res.locations.length} pins loaded (${res.email})`;
+          refreshBtn.style.display = "inline-block";
+          refreshBtn.disabled = false;
+
+          // Clear old markers and plot new ones
+          markersLayer.clearLayers();
+          const bounds = [];
+
+          res.locations.forEach(loc => {
+            const marker = L.marker([loc.lat, loc.lng]);
+            marker.bindPopup(
+              `<strong>Postcode:</strong> ${loc.postcode}<br>` +
+              `<strong>Time:</strong> ${loc.timestamp}<br>` +
+              `<strong>User:</strong> ${loc.email}<br>` +
+              `<small>(${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)})</small>`
+            );
+            marker.addTo(markersLayer);
+            bounds.push([loc.lat, loc.lng]);
+          });
+
+          // Automatically zoom map to fit all plotted pins
+          if (bounds.length > 0) {
+            map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+          }
+        } catch (err) {
+          statusEl.className = "status denied";
+          statusEl.textContent = "Error loading pins: " + err.message;
+          refreshBtn.disabled = false;
+        }
+      }
+    </script>
+  </body>
+</html>
