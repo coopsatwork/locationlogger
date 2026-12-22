@@ -72,7 +72,6 @@
     <div id="map"></div>
 
     <script>
-
       // 1. Replace with the prefix of your Google Cloud OAuth Client ID (before .apps.googleusercontent.com)
       const CLIENT_ID_PREFIX = "342927820046-onl0i1f8nu8km5mpdfrdoaiurke255pu";
       
@@ -83,20 +82,40 @@
       const WEB_APP_URL = "https://" + "script." + "google.com" + "/macros/s/" + APPS_SCRIPT_DEPLOYMENT_ID + "/exec";
       let userIdToken = null;
       let map = null;
-      let markersLayer = null;
+      let clusterGroup = null;
 
-      // Dynamically load Leaflet CSS & JS + Google Identity Services
       window.onload = function() {
+        const unpkgBase = "https://" + "unpkg." + "com";
+
+        // Load Leaflet CSS
         const leafletCss = document.createElement('link');
         leafletCss.rel = 'stylesheet';
-        leafletCss.href = "https://" + "unpkg." + "com" + "/leaflet@1.9.4/dist/leaflet.css";
+        leafletCss.href = unpkgBase + "/leaflet@1.9.4/dist/leaflet.css";
         document.head.appendChild(leafletCss);
 
+        // Load MarkerCluster CSS
+        const clusterCss = document.createElement('link');
+        clusterCss.rel = 'stylesheet';
+        clusterCss.href = unpkgBase + "/leaflet.markercluster@1.5.3/dist/MarkerCluster.css";
+        document.head.appendChild(clusterCss);
+
+        const clusterDefaultCss = document.createElement('link');
+        clusterDefaultCss.rel = 'stylesheet';
+        clusterDefaultCss.href = unpkgBase + "/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css";
+        document.head.appendChild(clusterDefaultCss);
+
+        // Load Leaflet JS first, then MarkerCluster JS
         const leafletJs = document.createElement('script');
-        leafletJs.src = "https://" + "unpkg." + "com" + "/leaflet@1.9.4/dist/leaflet.js";
-        leafletJs.onload = initMap;
+        leafletJs.src = unpkgBase + "/leaflet@1.9.4/dist/leaflet.js";
+        leafletJs.onload = function() {
+          const clusterJs = document.createElement('script');
+          clusterJs.src = unpkgBase + "/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js";
+          clusterJs.onload = initMap;
+          document.head.appendChild(clusterJs);
+        };
         document.head.appendChild(leafletJs);
 
+        // Load Google Identity Services
         const gsiScript = document.createElement('script');
         gsiScript.src = "https://" + "accounts." + "google.com" + "/gsi/client";
         gsiScript.async = true;
@@ -113,7 +132,14 @@
           maxZoom: 19,
           attribution: '&copy; OpenStreetMap contributors'
         }).addTo(map);
-        markersLayer = L.layerGroup().addTo(map);
+
+        // Initialize cluster group with spiderfy enabled for identical coordinates
+        clusterGroup = L.markerClusterGroup({
+          spiderfyOnMaxZoom: true,
+          showCoverageOnHover: false,
+          maxClusterRadius: 50
+        });
+        map.addLayer(clusterGroup);
       }
 
       function initGoogleSignIn() {
@@ -139,7 +165,7 @@
         const statusEl = document.getElementById('userStatus');
         const refreshBtn = document.getElementById('refreshBtn');
 
-        if (!userIdToken) return;
+        if (!userIdToken || !clusterGroup) return;
 
         statusEl.className = "status";
         statusEl.textContent = "Loading pins...";
@@ -166,9 +192,9 @@
           refreshBtn.style.display = "inline-block";
           refreshBtn.disabled = false;
 
-          // Clear old markers and plot new ones
-          markersLayer.clearLayers();
-          const bounds = [];
+          // Clear old clusters and build new markers
+          clusterGroup.clearLayers();
+          const markers = [];
 
           res.locations.forEach(loc => {
             const marker = L.marker([loc.lat, loc.lng]);
@@ -178,13 +204,15 @@
               `<strong>User:</strong> ${loc.email}<br>` +
               `<small>(${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)})</small>`
             );
-            marker.addTo(markersLayer);
-            bounds.push([loc.lat, loc.lng]);
+            markers.push(marker);
           });
 
-          // Automatically zoom map to fit all plotted pins
-          if (bounds.length > 0) {
-            map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+          // Bulk-add all markers at once for optimal clustering performance
+          clusterGroup.addLayers(markers);
+
+          // Automatically zoom map to fit all clusters/pins
+          if (markers.length > 0) {
+            map.fitBounds(clusterGroup.getBounds(), { padding: [40, 40], maxZoom: 15 });
           }
         } catch (err) {
           statusEl.className = "status denied";
