@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Location Logger</title>
+    <style>
+      body { font-family: Arial, sans-serif; padding: 10px; margin: 0; }
+      .status { font-size: 13px; color: #333; margin: 10px 0; }
+      .denied { color: #d93025; font-weight: bold; }
+      .approved { color: #188038; }
+      button {
+        background-color: #1a73e8; color: white; border: none;
+        padding: 10px 20px; font-size: 16px; border-radius: 4px; cursor: pointer;
+      }
+      button:disabled { background-color: #ccc; cursor: not-allowed; }
+      input[type="text"] {
+        width: 100%; max-width: 350px; padding: 10px; margin-top: 15px;
+        font-size: 15px; border: 1px solid #ccc; border-radius: 4px; display: block;
+        box-sizing: border-box;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="googleBtnContainer"></div>
+    <div class="status" id="userStatus">Please sign in with your Google account above.</div>
+    
+    <button id="logBtn" onclick="recordLocation()" disabled>Log My Location</button>
+    <input type="text" id="resultBox" readonly placeholder="Postcode and count will appear here...">
+
+    <script>
+      // 1. Replace with the prefix of your Google Cloud OAuth Client ID (before .apps.googleusercontent.com)
+      const CLIENT_ID_PREFIX = "342927820046-onl0i1f8nu8km5mpdfrdoaiurke255pu";
+      
+      // 2. Replace with the deployment ID from your Apps Script URL (the long string between /s/ and /exec)
+      const APPS_SCRIPT_DEPLOYMENT_ID = "AKfycbyJB2oDnYTmGQ_qWUR187Xn2uNwXuFBJwqKlTa-RX-M_JV8Gl81RJWSE5Qja5PrPI2E";
+
+      const CLIENT_ID = CLIENT_ID_PREFIX + ".apps.googleusercontent.com";
+      const WEB_APP_URL = "https://" + "script." + "google.com" + "/macros/s/" + APPS_SCRIPT_DEPLOYMENT_ID + "/exec";
+      let userIdToken = null;
+
+      // Load Google Identity Services library
+      window.onload = function() {
+        const gsiScript = document.createElement('script');
+        gsiScript.src = "https://" + "accounts." + "google.com" + "/gsi/client";
+        gsiScript.async = true;
+        gsiScript.defer = true;
+        gsiScript.onload = initGoogleSignIn;
+        document.head.appendChild(gsiScript);
+      };
+
+      function initGoogleSignIn() {
+        google.accounts.id.initialize({
+          client_id: CLIENT_ID,
+          callback: handleCredentialResponse,
+          auto_select: false
+        });
+
+        google.accounts.id.renderButton(
+          document.getElementById("googleBtnContainer"),
+          { theme: "outline", size: "large", type: "standard" }
+        );
+      }
+
+      // Helper to send JSON to Apps Script without triggering CORS preflight errors
+      async function callAppsScript(payload) {
+        const response = await fetch(WEB_APP_URL, {
+          method: "POST",
+          body: JSON.stringify(payload)
+        });
+        return await response.json();
+      }
+
+      async function handleCredentialResponse(response) {
+        userIdToken = response.credential;
+        const statusDiv = document.getElementById('userStatus');
+        const btn = document.getElementById('logBtn');
+        
+        statusDiv.className = "status";
+        statusDiv.textContent = "Checking authorisation...";
+        btn.disabled = true;
+
+        try {
+          const res = await callAppsScript({
+            action: "check",
+            idToken: userIdToken
+          });
+
+          if (res.allowed) {
+            statusDiv.className = "status approved";
+            statusDiv.textContent = "Authorised as: " + res.email;
+            btn.disabled = false;
+          } else {
+            statusDiv.className = "status denied";
+            statusDiv.textContent = res.error || "Access denied.";
+            btn.disabled = true;
+          }
+        } catch (err) {
+          statusDiv.className = "status denied";
+          statusDiv.textContent = "Connection error verifying user: " + err.message;
+          btn.disabled = true;
+        }
+      }
+
+      function recordLocation() {
+        const btn = document.getElementById('logBtn');
+        const box = document.getElementById('resultBox');
+        
+        if (!userIdToken) {
+          box.value = "Please sign in first.";
+          return;
+        }
+
+        btn.disabled = true;
+        box.value = "Fetching GPS coordinates...";
+
+        if (!navigator.geolocation) {
+          box.value = "Geolocation is not supported by your browser.";
+          btn.disabled = false;
+          return;
+        }
+
+        navigator.geolocation.getCurrentPosition(async (position) => {
+          const lat = position.coords.latitude;
+          const lng = position.coords.longitude;
+          box.value = "Looking up UK postcode...";
+
+          try {
+            const baseUrl = "https://" + "api." + "postcodes.io" + "/postcodes";
+            const response = await fetch(`${baseUrl}?lon=${lng}&lat=${lat}`);
+            const data = await response.json();
+            
+            let postcode = "Unknown / Non-UK";
+            if (data.status === 200 && data.result && data.result.length > 0) {
+              postcode = data.result[0].postcode;
+            }
+
+            box.value = "Saving to Google Sheet...";
+
+            const res = await callAppsScript({
+              action: "log",
+              idToken: userIdToken,
+              lat: lat,
+              lng: lng,
+              postcode: postcode
+            });
+
+            if (res.error) {
+              box.value = "Error: " + res.error;
+            } else {
+              box.value = `Postcode: ${res.postcode} | Entries: ${res.count}`;
+            }
+            btn.disabled = false;
+
+          } catch (error) {
+            box.value = "Error: " + error.message;
+            btn.disabled = false;
+          }
+        }, (error) => {
+          box.value = "Location access denied or unavailable.";
+          btn.disabled = false;
+        }, { enableHighAccuracy: true });
+      }
+    </script>
+  </body>
+</html>
