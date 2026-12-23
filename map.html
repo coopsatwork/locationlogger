@@ -18,23 +18,23 @@
       }
       header {
         background: #ffffff;
-        padding: 12px 20px;
+        padding: 10px 16px;
         box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
-        gap: 12px;
+        gap: 10px;
         z-index: 1000;
       }
-      .nav-group { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-      h1 { font-size: 18px; margin: 0; color: #1a73e8; }
+      .nav-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      h1 { font-size: 17px; margin: 0; color: #1a73e8; }
       a.nav-link {
         font-size: 13px;
         color: #1a73e8;
         text-decoration: none;
         font-weight: 500;
-        padding: 6px 10px;
+        padding: 5px 10px;
         border: 1px solid #dadce0;
         border-radius: 6px;
       }
@@ -55,18 +55,40 @@
       }
       select.filter-select, input.filter-input {
         padding: 5px 8px;
-        font-size: 13px;
+        font-size: 12px;
         font-family: inherit;
         color: #202124;
         background-color: #f8f9fa;
         border: 1px solid #dadce0;
         border-radius: 6px;
       }
+      .preset-group {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      button.preset-btn {
+        background-color: #ffffff;
+        color: #1a73e8;
+        border: 1px solid #dadce0;
+        padding: 5px 8px;
+        font-size: 12px;
+        font-weight: 500;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: all 0.15s;
+      }
+      button.preset-btn:hover { background-color: #e8f0fe; border-color: #d2e3fc; }
+      button.preset-btn.active {
+        background-color: #1a73e8;
+        color: #ffffff;
+        border-color: #1a73e8;
+      }
       button.clear-btn {
         background-color: #f1f3f4;
         color: #3c4043;
         border: 1px solid #dadce0;
-        padding: 5px 10px;
+        padding: 5px 9px;
         font-size: 12px;
         font-weight: 500;
         border-radius: 6px;
@@ -74,15 +96,15 @@
       }
       button.clear-btn:hover { background-color: #e8eaed; }
       .auth-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-      .status { font-size: 13px; color: #5f6368; }
+      .status { font-size: 12px; color: #5f6368; }
       .denied { color: #d93025; font-weight: 600; }
       .approved { color: #188038; font-weight: 600; }
       button.refresh-btn {
         background-color: #1a73e8;
         color: white;
         border: none;
-        padding: 7px 14px;
-        font-size: 13px;
+        padding: 6px 12px;
+        font-size: 12px;
         font-weight: 600;
         border-radius: 6px;
         cursor: pointer;
@@ -102,14 +124,24 @@
             <option value="ALL">All Reasons</option>
           </select>
 
+          <select id="userFilter" class="filter-select" onchange="applyFilter()">
+            <option value="ALL">All Users</option>
+          </select>
+
+          <div class="preset-group">
+            <button type="button" class="preset-btn" data-preset="today" onclick="setDatePreset('today', this)">Today</button>
+            <button type="button" class="preset-btn" data-preset="7days" onclick="setDatePreset('7days', this)">Last 7 Days</button>
+            <button type="button" class="preset-btn" data-preset="month" onclick="setDatePreset('month', this)">This Month</button>
+          </div>
+
           <label class="filter-group">
             From:
-            <input type="datetime-local" id="startDateTime" class="filter-input" onchange="applyFilter()">
+            <input type="datetime-local" id="startDateTime" class="filter-input" onchange="onManualDateChange()">
           </label>
 
           <label class="filter-group">
             To:
-            <input type="datetime-local" id="endDateTime" class="filter-input" onchange="applyFilter()">
+            <input type="datetime-local" id="endDateTime" class="filter-input" onchange="onManualDateChange()">
           </label>
 
           <button type="button" class="clear-btn" onclick="clearFilters()">Clear</button>
@@ -229,10 +261,48 @@
         await loadPins();
       }
 
+      // Format a local Date object into YYYY-MM-DDTHH:mm for datetime-local inputs
+      function toLocalInputString(date) {
+        const pad = n => String(n).padStart(2, '0');
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+      }
+
+      function clearPresetHighlight() {
+        document.querySelectorAll('.preset-btn').forEach(btn => btn.classList.remove('active'));
+      }
+
+      function setDatePreset(preset, btnEl) {
+        clearPresetHighlight();
+        if (btnEl) btnEl.classList.add('active');
+
+        const now = new Date();
+        let start = new Date();
+        const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59);
+
+        if (preset === 'today') {
+          start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0);
+        } else if (preset === '7days') {
+          start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0);
+        } else if (preset === 'month') {
+          start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0);
+        }
+
+        document.getElementById('startDateTime').value = toLocalInputString(start);
+        document.getElementById('endDateTime').value = toLocalInputString(end);
+        applyFilter();
+      }
+
+      function onManualDateChange() {
+        clearPresetHighlight();
+        applyFilter();
+      }
+
       function clearFilters() {
         document.getElementById('reasonFilter').value = "ALL";
+        document.getElementById('userFilter').value = "ALL";
         document.getElementById('startDateTime').value = "";
         document.getElementById('endDateTime').value = "";
+        clearPresetHighlight();
         applyFilter();
       }
 
@@ -240,7 +310,8 @@
         const statusEl = document.getElementById('userStatus');
         const refreshBtn = document.getElementById('refreshBtn');
         const filterBar = document.getElementById('filterBar');
-        const filterSelect = document.getElementById('reasonFilter');
+        const reasonSelect = document.getElementById('reasonFilter');
+        const userSelect = document.getElementById('userFilter');
 
         const activeToken = getSavedValidToken() || userIdToken;
         if (!activeToken || !clusterGroup) return;
@@ -269,29 +340,49 @@
           currentUserEmail = res.email;
           allLocations = res.locations || [];
 
-          const previousSelection = filterSelect.value || "ALL";
+          // 1. Populate Reasons dropdown while preserving selection
+          const prevReason = reasonSelect.value || "ALL";
           const reasonSet = new Set(res.reasons || []);
           allLocations.forEach(loc => {
             if (loc.reason) reasonSet.add(loc.reason);
           });
 
-          filterSelect.innerHTML = '<option value="ALL">All Reasons</option>';
+          reasonSelect.innerHTML = '<option value="ALL">All Reasons</option>';
           reasonSet.forEach(r => {
             const opt = document.createElement('option');
             opt.value = r;
             opt.textContent = r;
-            filterSelect.appendChild(opt);
+            reasonSelect.appendChild(opt);
           });
 
           if (allLocations.some(loc => !loc.reason)) {
             const noneOpt = document.createElement('option');
             noneOpt.value = "NONE";
             noneOpt.textContent = "(No Reason Recorded)";
-            filterSelect.appendChild(noneOpt);
+            reasonSelect.appendChild(noneOpt);
           }
 
-          if ([...filterSelect.options].some(o => o.value === previousSelection)) {
-            filterSelect.value = previousSelection;
+          if ([...reasonSelect.options].some(o => o.value === prevReason)) {
+            reasonSelect.value = prevReason;
+          }
+
+          // 2. Populate Users dropdown while preserving selection
+          const prevUser = userSelect.value || "ALL";
+          const userSet = new Set();
+          allLocations.forEach(loc => {
+            if (loc.email) userSet.add(loc.email.trim().toLowerCase());
+          });
+
+          userSelect.innerHTML = '<option value="ALL">All Users</option>';
+          [...userSet].sort().forEach(email => {
+            const opt = document.createElement('option');
+            opt.value = email;
+            opt.textContent = email === currentUserEmail.toLowerCase() ? `${email} (Me)` : email;
+            userSelect.appendChild(opt);
+          });
+
+          if ([...userSelect.options].some(o => o.value === prevUser)) {
+            userSelect.value = prevUser;
           }
 
           filterBar.style.display = "flex";
@@ -308,6 +399,7 @@
 
       function applyFilter() {
         const selectedReason = document.getElementById('reasonFilter').value;
+        const selectedUser = document.getElementById('userFilter').value;
         const startVal = document.getElementById('startDateTime').value;
         const endVal = document.getElementById('endDateTime').value;
         const statusEl = document.getElementById('userStatus');
@@ -322,7 +414,13 @@
             return false;
           }
 
-          // 2. Date & Time range check
+          // 2. User email check
+          if (selectedUser !== "ALL") {
+            const locEmail = (loc.email || "").trim().toLowerCase();
+            if (locEmail !== selectedUser) return false;
+          }
+
+          // 3. Date & Time range check
           if (startMs !== null || endMs !== null) {
             if (!loc.isoTimestamp) return false;
             const entryMs = new Date(loc.isoTimestamp).getTime();
