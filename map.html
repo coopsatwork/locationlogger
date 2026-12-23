@@ -64,14 +64,14 @@
       </div>
       <div class="auth-controls">
         <div id="googleBtnContainer"></div>
-        <span class="status" id="userStatus">Sign in to load map pins.</span>
+        <span class="status" id="userStatus">Checking session...</span>
         <button id="refreshBtn" class="refresh-btn" onclick="loadPins()" style="display:none;">Refresh Pins</button>
       </div>
     </header>
 
     <div id="map"></div>
 
-    <script>
+    <script>      
       // 1. Replace with the prefix of your Google Cloud OAuth Client ID (before .apps.googleusercontent.com)
       const CLIENT_ID_PREFIX = "342927820046-onl0i1f8nu8km5mpdfrdoaiurke255pu";
       
@@ -80,20 +80,34 @@
 
       const CLIENT_ID = CLIENT_ID_PREFIX + ".apps.googleusercontent.com";
       const WEB_APP_URL = "https://" + "script." + "google.com" + "/macros/s/" + APPS_SCRIPT_DEPLOYMENT_ID + "/exec";
+      const STORAGE_KEY = "uk_logger_id_token";
+
       let userIdToken = null;
       let map = null;
       let clusterGroup = null;
 
+      function getSavedValidToken() {
+        const token = localStorage.getItem(STORAGE_KEY);
+        if (!token) return null;
+        try {
+          const payload = JSON.parse(atob(token.split('.')[1]));
+          const nowInSeconds = Math.floor(Date.now() / 1000);
+          if (payload.exp && payload.exp > (nowInSeconds + 60)) {
+            return token;
+          }
+        } catch (e) {}
+        localStorage.removeItem(STORAGE_KEY);
+        return null;
+      }
+
       window.onload = function() {
         const unpkgBase = "https://" + "unpkg." + "com";
 
-        // Load Leaflet CSS
         const leafletCss = document.createElement('link');
         leafletCss.rel = 'stylesheet';
         leafletCss.href = unpkgBase + "/leaflet@1.9.4/dist/leaflet.css";
         document.head.appendChild(leafletCss);
 
-        // Load MarkerCluster CSS
         const clusterCss = document.createElement('link');
         clusterCss.rel = 'stylesheet';
         clusterCss.href = unpkgBase + "/leaflet.markercluster@1.5.3/dist/MarkerCluster.css";
@@ -104,18 +118,24 @@
         clusterDefaultCss.href = unpkgBase + "/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css";
         document.head.appendChild(clusterDefaultCss);
 
-        // Load Leaflet JS first, then MarkerCluster JS
         const leafletJs = document.createElement('script');
         leafletJs.src = unpkgBase + "/leaflet@1.9.4/dist/leaflet.js";
         leafletJs.onload = function() {
           const clusterJs = document.createElement('script');
           clusterJs.src = unpkgBase + "/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js";
-          clusterJs.onload = initMap;
+          clusterJs.onload = function() {
+            initMap();
+            // Once map is ready, load pins immediately if we have a saved token
+            const savedToken = getSavedValidToken();
+            if (savedToken) {
+              userIdToken = savedToken;
+              loadPins();
+            }
+          };
           document.head.appendChild(clusterJs);
         };
         document.head.appendChild(leafletJs);
 
-        // Load Google Identity Services
         const gsiScript = document.createElement('script');
         gsiScript.src = "https://" + "accounts." + "google.com" + "/gsi/client";
         gsiScript.async = true;
@@ -125,7 +145,6 @@
       };
 
       function initMap() {
-        // Default view centered on the UK
         map = L.map('map').setView([54.5, -2.5], 6);
         const tileUrl = "https://" + "{s}.tile.openstreetmap.org" + "/{z}/{x}/{y}.png";
         L.tileLayer(tileUrl, {
@@ -133,7 +152,6 @@
           attribution: '&copy; OpenStreetMap contributors'
         }).addTo(map);
 
-        // Initialize cluster group with spiderfy enabled for identical coordinates
         clusterGroup = L.markerClusterGroup({
           spiderfyOnMaxZoom: true,
           showCoverageOnHover: false,
@@ -149,14 +167,19 @@
           auto_select: true
         });
 
-        google.accounts.id.renderButton(
-          document.getElementById("googleBtnContainer"),
-          { theme: "outline", size: "medium" }
-        );
+        if (!getSavedValidToken()) {
+          document.getElementById('userStatus').textContent = "Sign in to load map pins.";
+          google.accounts.id.renderButton(
+            document.getElementById("googleBtnContainer"),
+            { theme: "outline", size: "medium" }
+          );
+          google.accounts.id.prompt();
+        }
       }
 
       async function handleCredentialResponse(response) {
         userIdToken = response.credential;
+        localStorage.setItem(STORAGE_KEY, userIdToken);
         document.getElementById('googleBtnContainer').style.display = "none";
         await loadPins();
       }
@@ -165,7 +188,8 @@
         const statusEl = document.getElementById('userStatus');
         const refreshBtn = document.getElementById('refreshBtn');
 
-        if (!userIdToken || !clusterGroup) return;
+        const activeToken = getSavedValidToken() || userIdToken;
+        if (!activeToken || !clusterGroup) return;
 
         statusEl.className = "status";
         statusEl.textContent = "Loading pins...";
@@ -176,12 +200,13 @@
             method: "POST",
             body: JSON.stringify({
               action: "getLocations",
-              idToken: userIdToken
+              idToken: activeToken
             })
           });
           const res = await response.json();
 
           if (!res.allowed) {
+            localStorage.removeItem(STORAGE_KEY);
             statusEl.className = "status denied";
             statusEl.textContent = res.error || "Access denied.";
             return;
@@ -192,7 +217,6 @@
           refreshBtn.style.display = "inline-block";
           refreshBtn.disabled = false;
 
-          // Clear old clusters and build new markers
           clusterGroup.clearLayers();
           const markers = [];
 
@@ -200,18 +224,16 @@
             const marker = L.marker([loc.lat, loc.lng]);
             marker.bindPopup(
               `<strong>Postcode:</strong> ${loc.postcode}<br>` +
+              `<strong>Reason:</strong> ${loc.reason || "N/A"}<br>` +
               `<strong>Time:</strong> ${loc.timestamp}<br>` +
               `<strong>User:</strong> ${loc.email}<br>` +
-              `<strong>Reason:</strong> ${loc.reason || "N/A"}<br>` +
               `<small>(${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)})</small>`
             );
             markers.push(marker);
           });
 
-          // Bulk-add all markers at once for optimal clustering performance
           clusterGroup.addLayers(markers);
 
-          // Automatically zoom map to fit all clusters/pins
           if (markers.length > 0) {
             map.fitBounds(clusterGroup.getBounds(), { padding: [40, 40], maxZoom: 15 });
           }
