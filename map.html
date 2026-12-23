@@ -342,29 +342,23 @@
 
           // 1. Populate Reasons dropdown while preserving selection
           const prevReason = reasonSelect.value || "ALL";
-          const reasonSet = new Set(res.reasons || []);
+          const reasonSet = new Set();
+          const descLookup = {};
+  
+          (res.reasons || []).forEach(item => {
+            const rName = typeof item === "object" ? item.reason : item;
+            const rDesc = typeof item === "object" ? item.description : "";
+            if (rName) {
+              reasonSet.add(rName);
+              descLookup[rName] = rDesc;
+            }
+          });
+  
           allLocations.forEach(loc => {
             if (loc.reason) reasonSet.add(loc.reason);
           });
 
-          reasonSelect.innerHTML = '<option value="ALL">All Reasons</option>';
-          reasonSet.forEach(r => {
-            const opt = document.createElement('option');
-            opt.value = r;
-            opt.textContent = r;
-            reasonSelect.appendChild(opt);
-          });
 
-          if (allLocations.some(loc => !loc.reason)) {
-            const noneOpt = document.createElement('option');
-            noneOpt.value = "NONE";
-            noneOpt.textContent = "(No Reason Recorded)";
-            reasonSelect.appendChild(noneOpt);
-          }
-
-          if ([...reasonSelect.options].some(o => o.value === prevReason)) {
-            reasonSelect.value = prevReason;
-          }
 
           // 2. Populate Users dropdown while preserving selection
           const prevUser = userSelect.value || "ALL";
