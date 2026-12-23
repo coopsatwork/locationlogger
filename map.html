@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Check-In Locations Map</title>
+    <script src="config.js"></script>
     <style>
       * { box-sizing: border-box; }
       body {
@@ -85,16 +86,6 @@
     <div id="map"></div>
 
     <script>
-      // 1. Replace with the prefix of your Google Cloud OAuth Client ID (before .apps.googleusercontent.com)
-      const CLIENT_ID_PREFIX = "342927820046-onl0i1f8nu8km5mpdfrdoaiurke255pu";
-      
-      // 2. Replace with the deployment ID from your Apps Script URL (the long string between /s/ and /exec)
-      const APPS_SCRIPT_DEPLOYMENT_ID = "AKfycbyJB2oDnYTmGQ_qWUR187Xn2uNwXuFBJwqKlTa-RX-M_JV8Gl81RJWSE5Qja5PrPI2E";
-
-      const CLIENT_ID = CLIENT_ID_PREFIX + ".apps.googleusercontent.com";
-      const WEB_APP_URL = "https://" + "script." + "google.com" + "/macros/s/" + APPS_SCRIPT_DEPLOYMENT_ID + "/exec";
-      const STORAGE_KEY = "uk_logger_id_token";
-
       let userIdToken = null;
       let currentUserEmail = "";
       let map = null;
@@ -102,7 +93,7 @@
       let allLocations = [];
 
       function getSavedValidToken() {
-        const token = localStorage.getItem(STORAGE_KEY);
+        const token = localStorage.getItem(APP_CONFIG.STORAGE_KEY);
         if (!token) return null;
         try {
           const payload = JSON.parse(atob(token.split('.')[1]));
@@ -111,7 +102,7 @@
             return token;
           }
         } catch (e) {}
-        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(APP_CONFIG.STORAGE_KEY);
         return null;
       }
 
@@ -176,7 +167,7 @@
 
       function initGoogleSignIn() {
         google.accounts.id.initialize({
-          client_id: CLIENT_ID,
+          client_id: APP_CONFIG.CLIENT_ID,
           callback: handleCredentialResponse,
           auto_select: true
         });
@@ -193,7 +184,7 @@
 
       async function handleCredentialResponse(response) {
         userIdToken = response.credential;
-        localStorage.setItem(STORAGE_KEY, userIdToken);
+        localStorage.setItem(APP_CONFIG.STORAGE_KEY, userIdToken);
         document.getElementById('googleBtnContainer').style.display = "none";
         await loadPins();
       }
@@ -211,7 +202,7 @@
         refreshBtn.disabled = true;
 
         try {
-          const response = await fetch(WEB_APP_URL, {
+          const response = await fetch(APP_CONFIG.WEB_APP_URL, {
             method: "POST",
             body: JSON.stringify({
               action: "getLocations",
@@ -221,7 +212,7 @@
           const res = await response.json();
 
           if (!res.allowed) {
-            localStorage.removeItem(STORAGE_KEY);
+            localStorage.removeItem(APP_CONFIG.STORAGE_KEY);
             statusEl.className = "status denied";
             statusEl.textContent = res.error || "Access denied.";
             return;
@@ -230,10 +221,7 @@
           currentUserEmail = res.email;
           allLocations = res.locations || [];
 
-          // Preserve any previously chosen filter on refresh
           const previousSelection = filterSelect.value || "ALL";
-
-          // Build unique set of reasons from the 'reasons' tab + any existing log rows
           const reasonSet = new Set(res.reasons || []);
           allLocations.forEach(loc => {
             if (loc.reason) reasonSet.add(loc.reason);
@@ -247,7 +235,6 @@
             filterSelect.appendChild(opt);
           });
 
-          // Add option for older entries logged before the Reason column existed
           if (allLocations.some(loc => !loc.reason)) {
             const noneOpt = document.createElement('option');
             noneOpt.value = "NONE";
