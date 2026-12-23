@@ -163,6 +163,7 @@
       let map = null;
       let clusterGroup = null;
       let allLocations = [];
+      let reasonDescriptions = {};
 
       function getSavedValidToken() {
         const token = localStorage.getItem(APP_CONFIG.STORAGE_KEY);
@@ -261,7 +262,6 @@
         await loadPins();
       }
 
-      // Format a local Date object into YYYY-MM-DDTHH:mm for datetime-local inputs
       function toLocalInputString(date) {
         const pad = n => String(n).padStart(2, '0');
         return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
@@ -340,25 +340,42 @@
           currentUserEmail = res.email;
           allLocations = res.locations || [];
 
-          // 1. Populate Reasons dropdown while preserving selection
+          // 1. Populate Reasons dropdown (handling both {reason, description} objects and strings)
           const prevReason = reasonSelect.value || "ALL";
           const reasonSet = new Set();
-          const descLookup = {};
-  
+          reasonDescriptions = {};
+
           (res.reasons || []).forEach(item => {
-            const rName = typeof item === "object" ? item.reason : item;
-            const rDesc = typeof item === "object" ? item.description : "";
+            const rName = (item && typeof item === "object") ? item.reason : item;
+            const rDesc = (item && typeof item === "object") ? item.description : "";
             if (rName) {
               reasonSet.add(rName);
-              descLookup[rName] = rDesc;
+              reasonDescriptions[rName] = rDesc || "";
             }
           });
-  
+
           allLocations.forEach(loc => {
             if (loc.reason) reasonSet.add(loc.reason);
           });
 
+          reasonSelect.innerHTML = '<option value="ALL">All Reasons</option>';
+          reasonSet.forEach(r => {
+            const opt = document.createElement('option');
+            opt.value = r;
+            opt.textContent = r;
+            reasonSelect.appendChild(opt);
+          });
 
+          if (allLocations.some(loc => !loc.reason)) {
+            const noneOpt = document.createElement('option');
+            noneOpt.value = "NONE";
+            noneOpt.textContent = "(No Reason Recorded)";
+            reasonSelect.appendChild(noneOpt);
+          }
+
+          if ([...reasonSelect.options].some(o => o.value === prevReason)) {
+            reasonSelect.value = prevReason;
+          }
 
           // 2. Populate Users dropdown while preserving selection
           const prevUser = userSelect.value || "ALL";
@@ -434,9 +451,13 @@
 
         filtered.forEach(loc => {
           const marker = L.marker([loc.lat, loc.lng]);
+          const desc = loc.reason && reasonDescriptions[loc.reason]
+            ? `<br><em>${reasonDescriptions[loc.reason]}</em>`
+            : "";
+
           marker.bindPopup(
             `<strong>Postcode:</strong> ${loc.postcode}<br>` +
-            `<strong>Reason:</strong> ${loc.reason || "N/A"}<br>` +
+            `<strong>Reason:</strong> ${loc.reason || "N/A"}${desc}<br>` +
             `<strong>Time:</strong> ${loc.timestamp}<br>` +
             `<strong>User:</strong> ${loc.email}<br>` +
             `<small>(${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)})</small>`
