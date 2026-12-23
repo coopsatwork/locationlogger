@@ -26,7 +26,7 @@
         gap: 12px;
         z-index: 1000;
       }
-      .nav-group { display: flex; align-items: center; gap: 16px; }
+      .nav-group { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
       h1 { font-size: 18px; margin: 0; color: #1a73e8; }
       a.nav-link {
         font-size: 14px;
@@ -38,7 +38,17 @@
         border-radius: 6px;
       }
       a.nav-link:hover { background-color: #f1f3f4; }
-      .auth-controls { display: flex; align-items: center; gap: 12px; }
+      select.filter-select {
+        padding: 6px 10px;
+        font-size: 13px;
+        font-weight: 500;
+        color: #202124;
+        background-color: #f8f9fa;
+        border: 1px solid #dadce0;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      .auth-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
       .status { font-size: 13px; color: #5f6368; }
       .denied { color: #d93025; font-weight: 600; }
       .approved { color: #188038; font-weight: 600; }
@@ -61,6 +71,9 @@
       <div class="nav-group">
         <h1>Check-In Map</h1>
         <a href="index.html" class="nav-link">← Back to Check-In</a>
+        <select id="reasonFilter" class="filter-select" onchange="applyFilter()" style="display:none;">
+          <option value="ALL">All Reasons</option>
+        </select>
       </div>
       <div class="auth-controls">
         <div id="googleBtnContainer"></div>
@@ -71,7 +84,7 @@
 
     <div id="map"></div>
 
-    <script>      
+    <script>
       // 1. Replace with the prefix of your Google Cloud OAuth Client ID (before .apps.googleusercontent.com)
       const CLIENT_ID_PREFIX = "342927820046-onl0i1f8nu8km5mpdfrdoaiurke255pu";
       
@@ -83,8 +96,10 @@
       const STORAGE_KEY = "uk_logger_id_token";
 
       let userIdToken = null;
+      let currentUserEmail = "";
       let map = null;
       let clusterGroup = null;
+      let allLocations = [];
 
       function getSavedValidToken() {
         const token = localStorage.getItem(STORAGE_KEY);
@@ -125,7 +140,6 @@
           clusterJs.src = unpkgBase + "/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js";
           clusterJs.onload = function() {
             initMap();
-            // Once map is ready, load pins immediately if we have a saved token
             const savedToken = getSavedValidToken();
             if (savedToken) {
               userIdToken = savedToken;
@@ -187,6 +201,7 @@
       async function loadPins() {
         const statusEl = document.getElementById('userStatus');
         const refreshBtn = document.getElementById('refreshBtn');
+        const filterSelect = document.getElementById('reasonFilter');
 
         const activeToken = getSavedValidToken() || userIdToken;
         if (!activeToken || !clusterGroup) return;
@@ -212,35 +227,82 @@
             return;
           }
 
-          statusEl.className = "status approved";
-          statusEl.textContent = `${res.locations.length} pins loaded (${res.email})`;
+          currentUserEmail = res.email;
+          allLocations = res.locations || [];
+
+          // Preserve any previously chosen filter on refresh
+          const previousSelection = filterSelect.value || "ALL";
+
+          // Build unique set of reasons from the 'reasons' tab + any existing log rows
+          const reasonSet = new Set(res.reasons || []);
+          allLocations.forEach(loc => {
+            if (loc.reason) reasonSet.add(loc.reason);
+          });
+
+          filterSelect.innerHTML = '<option value="ALL">All Reasons</option>';
+          reasonSet.forEach(r => {
+            const opt = document.createElement('option');
+            opt.value = r;
+            opt.textContent = r;
+            filterSelect.appendChild(opt);
+          });
+
+          // Add option for older entries logged before the Reason column existed
+          if (allLocations.some(loc => !loc.reason)) {
+            const noneOpt = document.createElement('option');
+            noneOpt.value = "NONE";
+            noneOpt.textContent = "(No Reason Recorded)";
+            filterSelect.appendChild(noneOpt);
+          }
+
+          if ([...filterSelect.options].some(o => o.value === previousSelection)) {
+            filterSelect.value = previousSelection;
+          }
+
+          filterSelect.style.display = "inline-block";
           refreshBtn.style.display = "inline-block";
           refreshBtn.disabled = false;
 
-          clusterGroup.clearLayers();
-          const markers = [];
-
-          res.locations.forEach(loc => {
-            const marker = L.marker([loc.lat, loc.lng]);
-            marker.bindPopup(
-              `<strong>Postcode:</strong> ${loc.postcode}<br>` +
-              `<strong>Reason:</strong> ${loc.reason || "N/A"}<br>` +
-              `<strong>Time:</strong> ${loc.timestamp}<br>` +
-              `<strong>User:</strong> ${loc.email}<br>` +
-              `<small>(${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)})</small>`
-            );
-            markers.push(marker);
-          });
-
-          clusterGroup.addLayers(markers);
-
-          if (markers.length > 0) {
-            map.fitBounds(clusterGroup.getBounds(), { padding: [40, 40], maxZoom: 15 });
-          }
+          applyFilter();
         } catch (err) {
           statusEl.className = "status denied";
           statusEl.textContent = "Error loading pins: " + err.message;
           refreshBtn.disabled = false;
+        }
+      }
+
+      function applyFilter() {
+        const selectedReason = document.getElementById('reasonFilter').value;
+        const statusEl = document.getElementById('userStatus');
+
+        const filtered = allLocations.filter(loc => {
+          if (selectedReason === "ALL") return true;
+          if (selectedReason === "NONE") return !loc.reason;
+          return loc.reason === selectedReason;
+        });
+
+        statusEl.className = "status approved";
+        statusEl.textContent = `Showing ${filtered.length} of ${allLocations.length} pins (${currentUserEmail})`;
+
+        clusterGroup.clearLayers();
+        const markers = [];
+
+        filtered.forEach(loc => {
+          const marker = L.marker([loc.lat, loc.lng]);
+          marker.bindPopup(
+            `<strong>Postcode:</strong> ${loc.postcode}<br>` +
+            `<strong>Reason:</strong> ${loc.reason || "N/A"}<br>` +
+            `<strong>Time:</strong> ${loc.timestamp}<br>` +
+            `<strong>User:</strong> ${loc.email}<br>` +
+            `<small>(${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)})</small>`
+          );
+          markers.push(marker);
+        });
+
+        clusterGroup.addLayers(markers);
+
+        if (markers.length > 0) {
+          map.fitBounds(clusterGroup.getBounds(), { padding: [40, 40], maxZoom: 15 });
         }
       }
     </script>
