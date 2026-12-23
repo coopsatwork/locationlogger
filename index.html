@@ -25,28 +25,23 @@
         border-radius: 12px;
         box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
       }
-      h1 {
-        font-size: 22px;
-        margin: 0 0 8px 0;
-        color: #1a73e8;
-      }
-      p.subtitle {
+      h1 { font-size: 22px; margin: 0 0 8px 0; color: #1a73e8; }
+      p.subtitle { font-size: 14px; color: #5f6368; margin: 0 0 12px 0; line-height: 1.4; }
+      .map-link {
+        display: inline-block;
+        margin-bottom: 20px;
         font-size: 14px;
-        color: #5f6368;
-        margin: 0 0 24px 0;
-        line-height: 1.4;
+        color: #1a73e8;
+        text-decoration: none;
+        font-weight: 500;
       }
+      .map-link:hover { text-decoration: underline; }
       .auth-section {
         margin-bottom: 20px;
         padding-bottom: 20px;
         border-bottom: 1px solid #e8eaed;
       }
-      .status {
-        font-size: 13px;
-        color: #5f6368;
-        margin-top: 12px;
-        line-height: 1.4;
-      }
+      .status { font-size: 13px; color: #5f6368; margin-top: 12px; line-height: 1.4; }
       .denied { color: #d93025; font-weight: 600; }
       .approved { color: #188038; font-weight: 600; }
       .signout-link {
@@ -60,8 +55,29 @@
         border: none;
         padding: 0;
       }
+      label {
+        display: block;
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: #5f6368;
+        margin: 16px 0 6px 0;
+      }
+      select, input[type="text"] {
+        width: 100%;
+        padding: 12px;
+        font-size: 15px;
+        font-weight: 500;
+        color: #202124;
+        background-color: #f8f9fa;
+        border: 1px solid #dadce0;
+        border-radius: 8px;
+      }
+      select:disabled { color: #80868b; cursor: not-allowed; }
       button.primary-btn {
         width: 100%;
+        margin-top: 18px;
         background-color: #1a73e8;
         color: white;
         border: none;
@@ -74,31 +90,13 @@
       }
       button.primary-btn:hover:not(:disabled) { background-color: #1557b0; }
       button.primary-btn:disabled { background-color: #dadce0; color: #80868b; cursor: not-allowed; }
-      label {
-        display: block;
-        font-size: 12px;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-        color: #5f6368;
-        margin: 20px 0 6px 0;
-      }
-      input[type="text"] {
-        width: 100%;
-        padding: 12px;
-        font-size: 15px;
-        font-weight: 500;
-        color: #202124;
-        background-color: #f8f9fa;
-        border: 1px solid #dadce0;
-        border-radius: 8px;
-      }
     </style>
   </head>
   <body>
     <div class="card">
       <h1>Location Check-In</h1>
       <p class="subtitle">Sign in with your approved Google account to log your current UK postcode.</p>
+      <a href="map.html" target="_blank" class="map-link">View Check-In Map ↗</a>
 
       <div class="auth-section">
         <div id="googleBtnContainer"></div>
@@ -106,14 +104,15 @@
         <button id="signOutBtn" class="signout-link" style="display:none;" onclick="signOut()">Sign out / Switch account</button>
       </div>
 
+      <label for="reasonSelect">Reason for Check-In</label>
+      <select id="reasonSelect" onchange="toggleLogButton()" disabled>
+        <option value="">Sign in to load reasons...</option>
+      </select>
+
       <button id="logBtn" class="primary-btn" onclick="recordLocation()" disabled>Log My Location</button>
 
       <label for="resultBox">Latest Check-In Status</label>
       <input type="text" id="resultBox" readonly placeholder="Postcode and count will appear here...">
-      <p style="margin: 0 0 16px 0;">
-      <a href="map.html" target="_blank" style="font-size: 14px; color: #1a73e8; text-decoration: none; font-weight: 500;">View Check-In Map ↗</a>
-      </p>
-
     </div>
 
     <script>
@@ -125,7 +124,9 @@
 
       const CLIENT_ID = CLIENT_ID_PREFIX + ".apps.googleusercontent.com";
       const WEB_APP_URL = "https://" + "script." + "google.com" + "/macros/s/" + APPS_SCRIPT_DEPLOYMENT_ID + "/exec";
+      
       let userIdToken = null;
+      let isAuthorized = false;
 
       window.onload = function() {
         const gsiScript = document.createElement('script');
@@ -149,12 +150,23 @@
         );
       }
 
+      function toggleLogButton() {
+        const reasonVal = document.getElementById('reasonSelect').value;
+        document.getElementById('logBtn').disabled = !(isAuthorized && reasonVal !== "");
+      }
+
       function signOut() {
         userIdToken = null;
+        isAuthorized = false;
         google.accounts.id.disableAutoSelect();
         document.getElementById('userStatus').className = "status";
         document.getElementById('userStatus').textContent = "Signed out. Please sign in above.";
         document.getElementById('signOutBtn').style.display = "none";
+        
+        const select = document.getElementById('reasonSelect');
+        select.innerHTML = '<option value="">Sign in to load reasons...</option>';
+        select.disabled = true;
+
         document.getElementById('logBtn').disabled = true;
         document.getElementById('resultBox').value = "";
       }
@@ -170,12 +182,14 @@
       async function handleCredentialResponse(response) {
         userIdToken = response.credential;
         const statusDiv = document.getElementById('userStatus');
-        const btn = document.getElementById('logBtn');
+        const select = document.getElementById('reasonSelect');
         const signOutBtn = document.getElementById('signOutBtn');
         
         statusDiv.className = "status";
         statusDiv.textContent = "Checking authorisation...";
-        btn.disabled = true;
+        isAuthorized = false;
+        select.disabled = true;
+        toggleLogButton();
 
         try {
           const res = await callAppsScript({
@@ -186,27 +200,41 @@
           signOutBtn.style.display = "inline-block";
 
           if (res.allowed) {
+            isAuthorized = true;
             statusDiv.className = "status approved";
             statusDiv.textContent = "Authorised as: " + res.email;
-            btn.disabled = false;
+
+            // Populate the reason dropdown
+            select.innerHTML = '<option value="">-- Select a reason --</option>';
+            (res.reasons || []).forEach(r => {
+              const opt = document.createElement('option');
+              opt.value = r;
+              opt.textContent = r;
+              select.appendChild(opt);
+            });
+            select.disabled = false;
+            toggleLogButton();
           } else {
             statusDiv.className = "status denied";
             statusDiv.textContent = res.error || "Access denied.";
-            btn.disabled = true;
           }
         } catch (err) {
           statusDiv.className = "status denied";
           statusDiv.textContent = "Connection error verifying user: " + err.message;
-          btn.disabled = true;
         }
       }
 
       function recordLocation() {
         const btn = document.getElementById('logBtn');
         const box = document.getElementById('resultBox');
+        const selectedReason = document.getElementById('reasonSelect').value;
         
-        if (!userIdToken) {
+        if (!userIdToken || !isAuthorized) {
           box.value = "Please sign in first.";
+          return;
+        }
+        if (!selectedReason) {
+          box.value = "Please select a reason first.";
           return;
         }
 
@@ -215,7 +243,7 @@
 
         if (!navigator.geolocation) {
           box.value = "Geolocation is not supported by your browser.";
-          btn.disabled = false;
+          toggleLogButton();
           return;
         }
 
@@ -241,7 +269,8 @@
               idToken: userIdToken,
               lat: lat,
               lng: lng,
-              postcode: postcode
+              postcode: postcode,
+              reason: selectedReason
             });
 
             if (res.error) {
@@ -249,15 +278,15 @@
             } else {
               box.value = `Postcode: ${res.postcode} | Entries: ${res.count}`;
             }
-            btn.disabled = false;
+            toggleLogButton();
 
           } catch (error) {
             box.value = "Error: " + error.message;
-            btn.disabled = false;
+            toggleLogButton();
           }
         }, (error) => {
           box.value = "Location access denied or unavailable.";
-          btn.disabled = false;
+          toggleLogButton();
         }, { enableHighAccuracy: true, timeout: 10000 });
       }
     </script>
