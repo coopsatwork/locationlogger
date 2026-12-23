@@ -202,6 +202,7 @@
               `<strong>Postcode:</strong> ${loc.postcode}<br>` +
               `<strong>Time:</strong> ${loc.timestamp}<br>` +
               `<strong>User:</strong> ${loc.email}<br>` +
+              `<strong>Reason:</strong> ${loc.reason || "N/A"}<br>` +
               `<small>(${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)})</small>`
             );
             markers.push(marker);
