@@ -27,29 +27,53 @@
         gap: 12px;
         z-index: 1000;
       }
-      .nav-group { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+      .nav-group { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
       h1 { font-size: 18px; margin: 0; color: #1a73e8; }
       a.nav-link {
-        font-size: 14px;
+        font-size: 13px;
         color: #1a73e8;
         text-decoration: none;
         font-weight: 500;
-        padding: 6px 12px;
+        padding: 6px 10px;
         border: 1px solid #dadce0;
         border-radius: 6px;
       }
       a.nav-link:hover { background-color: #f1f3f4; }
-      select.filter-select {
-        padding: 6px 10px;
-        font-size: 13px;
+      .filter-bar {
+        display: none;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .filter-group {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 12px;
+        color: #5f6368;
         font-weight: 500;
+      }
+      select.filter-select, input.filter-input {
+        padding: 5px 8px;
+        font-size: 13px;
+        font-family: inherit;
         color: #202124;
         background-color: #f8f9fa;
         border: 1px solid #dadce0;
         border-radius: 6px;
+      }
+      button.clear-btn {
+        background-color: #f1f3f4;
+        color: #3c4043;
+        border: 1px solid #dadce0;
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 500;
+        border-radius: 6px;
         cursor: pointer;
       }
-      .auth-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+      button.clear-btn:hover { background-color: #e8eaed; }
+      .auth-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
       .status { font-size: 13px; color: #5f6368; }
       .denied { color: #d93025; font-weight: 600; }
       .approved { color: #188038; font-weight: 600; }
@@ -71,15 +95,31 @@
     <header>
       <div class="nav-group">
         <h1>Check-In Map</h1>
-        <a href="index.html" class="nav-link">← Back to Check-In</a>
-        <select id="reasonFilter" class="filter-select" onchange="applyFilter()" style="display:none;">
-          <option value="ALL">All Reasons</option>
-        </select>
+        <a href="index.html" class="nav-link">← Check-In</a>
+
+        <div id="filterBar" class="filter-bar">
+          <select id="reasonFilter" class="filter-select" onchange="applyFilter()">
+            <option value="ALL">All Reasons</option>
+          </select>
+
+          <label class="filter-group">
+            From:
+            <input type="datetime-local" id="startDateTime" class="filter-input" onchange="applyFilter()">
+          </label>
+
+          <label class="filter-group">
+            To:
+            <input type="datetime-local" id="endDateTime" class="filter-input" onchange="applyFilter()">
+          </label>
+
+          <button type="button" class="clear-btn" onclick="clearFilters()">Clear</button>
+        </div>
       </div>
+
       <div class="auth-controls">
         <div id="googleBtnContainer"></div>
         <span class="status" id="userStatus">Checking session...</span>
-        <button id="refreshBtn" class="refresh-btn" onclick="loadPins()" style="display:none;">Refresh Pins</button>
+        <button id="refreshBtn" class="refresh-btn" onclick="loadPins()" style="display:none;">Refresh</button>
       </div>
     </header>
 
@@ -189,9 +229,17 @@
         await loadPins();
       }
 
+      function clearFilters() {
+        document.getElementById('reasonFilter').value = "ALL";
+        document.getElementById('startDateTime').value = "";
+        document.getElementById('endDateTime').value = "";
+        applyFilter();
+      }
+
       async function loadPins() {
         const statusEl = document.getElementById('userStatus');
         const refreshBtn = document.getElementById('refreshBtn');
+        const filterBar = document.getElementById('filterBar');
         const filterSelect = document.getElementById('reasonFilter');
 
         const activeToken = getSavedValidToken() || userIdToken;
@@ -246,7 +294,7 @@
             filterSelect.value = previousSelection;
           }
 
-          filterSelect.style.display = "inline-block";
+          filterBar.style.display = "flex";
           refreshBtn.style.display = "inline-block";
           refreshBtn.disabled = false;
 
@@ -260,12 +308,30 @@
 
       function applyFilter() {
         const selectedReason = document.getElementById('reasonFilter').value;
+        const startVal = document.getElementById('startDateTime').value;
+        const endVal = document.getElementById('endDateTime').value;
         const statusEl = document.getElementById('userStatus');
 
+        const startMs = startVal ? new Date(startVal).getTime() : null;
+        const endMs = endVal ? new Date(endVal).getTime() : null;
+
         const filtered = allLocations.filter(loc => {
-          if (selectedReason === "ALL") return true;
-          if (selectedReason === "NONE") return !loc.reason;
-          return loc.reason === selectedReason;
+          // 1. Reason check
+          if (selectedReason === "NONE" && loc.reason) return false;
+          if (selectedReason !== "ALL" && selectedReason !== "NONE" && loc.reason !== selectedReason) {
+            return false;
+          }
+
+          // 2. Date & Time range check
+          if (startMs !== null || endMs !== null) {
+            if (!loc.isoTimestamp) return false;
+            const entryMs = new Date(loc.isoTimestamp).getTime();
+            if (isNaN(entryMs)) return false;
+            if (startMs !== null && entryMs < startMs) return false;
+            if (endMs !== null && entryMs > endMs) return false;
+          }
+
+          return true;
         });
 
         statusEl.className = "status approved";
