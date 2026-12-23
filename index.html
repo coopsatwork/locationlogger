@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>UK Postcode Location Logger</title>
+    <script src="config.js"></script>
     <style>
       * { box-sizing: border-box; }
       body {
@@ -115,34 +116,21 @@
       <input type="text" id="resultBox" readonly placeholder="Postcode and count will appear here...">
     </div>
 
-    <script>      
-      
-      // 1. Replace with the prefix of your Google Cloud OAuth Client ID (before .apps.googleusercontent.com)
-      const CLIENT_ID_PREFIX = "342927820046-onl0i1f8nu8km5mpdfrdoaiurke255pu";
-      
-      // 2. Replace with the deployment ID from your Apps Script URL (the long string between /s/ and /exec)
-      const APPS_SCRIPT_DEPLOYMENT_ID = "AKfycbyJB2oDnYTmGQ_qWUR187Xn2uNwXuFBJwqKlTa-RX-M_JV8Gl81RJWSE5Qja5PrPI2E";
-      
-      const CLIENT_ID = CLIENT_ID_PREFIX + ".apps.googleusercontent.com";
-      const WEB_APP_URL = "https://" + "script." + "google.com" + "/macros/s/" + APPS_SCRIPT_DEPLOYMENT_ID + "/exec";
-      const STORAGE_KEY = "uk_logger_id_token";
-      
+    <script>
       let userIdToken = null;
       let isAuthorized = false;
 
-      // Check if a saved JWT token is still valid (not expired)
       function getSavedValidToken() {
-        const token = localStorage.getItem(STORAGE_KEY);
+        const token = localStorage.getItem(APP_CONFIG.STORAGE_KEY);
         if (!token) return null;
         try {
           const payload = JSON.parse(atob(token.split('.')[1]));
           const nowInSeconds = Math.floor(Date.now() / 1000);
-          // Keep a 60-second buffer before expiry
           if (payload.exp && payload.exp > (nowInSeconds + 60)) {
             return token;
           }
         } catch (e) {}
-        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(APP_CONFIG.STORAGE_KEY);
         return null;
       }
 
@@ -154,7 +142,6 @@
         gsiScript.onload = initGoogleSignIn;
         document.head.appendChild(gsiScript);
 
-        // If we already have a valid token in localStorage, verify and restore session immediately
         const savedToken = getSavedValidToken();
         if (savedToken) {
           verifySession(savedToken);
@@ -165,12 +152,11 @@
 
       function initGoogleSignIn() {
         google.accounts.id.initialize({
-          client_id: CLIENT_ID,
+          client_id: APP_CONFIG.CLIENT_ID,
           callback: handleCredentialResponse,
           auto_select: true
         });
 
-        // Only show the sign-in button if there is no active valid token
         if (!getSavedValidToken()) {
           google.accounts.id.renderButton(
             document.getElementById("googleBtnContainer"),
@@ -188,7 +174,7 @@
       function signOut() {
         userIdToken = null;
         isAuthorized = false;
-        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(APP_CONFIG.STORAGE_KEY);
         if (window.google && google.accounts) {
           google.accounts.id.disableAutoSelect();
           google.accounts.id.renderButton(
@@ -210,7 +196,7 @@
       }
 
       async function callAppsScript(payload) {
-        const response = await fetch(WEB_APP_URL, {
+        const response = await fetch(APP_CONFIG.WEB_APP_URL, {
           method: "POST",
           body: JSON.stringify(payload)
         });
@@ -218,7 +204,7 @@
       }
 
       function handleCredentialResponse(response) {
-        localStorage.setItem(STORAGE_KEY, response.credential);
+        localStorage.setItem(APP_CONFIG.STORAGE_KEY, response.credential);
         verifySession(response.credential);
       }
 
@@ -259,7 +245,7 @@
             select.disabled = false;
             toggleLogButton();
           } else {
-            localStorage.removeItem(STORAGE_KEY);
+            localStorage.removeItem(APP_CONFIG.STORAGE_KEY);
             statusDiv.className = "status denied";
             statusDiv.textContent = res.error || "Access denied.";
           }
@@ -274,7 +260,6 @@
         const box = document.getElementById('resultBox');
         const selectedReason = document.getElementById('reasonSelect').value;
         
-        // Re-check expiry right before logging
         const activeToken = getSavedValidToken();
         if (!activeToken || !isAuthorized) {
           box.value = "Session expired. Please sign in again.";
