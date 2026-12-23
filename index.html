@@ -76,6 +76,17 @@
         border-radius: 8px;
       }
       select:disabled { color: #80868b; cursor: not-allowed; }
+      .reason-desc {
+        display: none;
+        margin-top: 8px;
+        padding: 10px 12px;
+        font-size: 13px;
+        line-height: 1.45;
+        color: #3c4043;
+        background-color: #e8f0fe;
+        border-left: 3px solid #1a73e8;
+        border-radius: 4px;
+      }
       button.primary-btn {
         width: 100%;
         margin-top: 18px;
@@ -91,6 +102,18 @@
       }
       button.primary-btn:hover:not(:disabled) { background-color: #1557b0; }
       button.primary-btn:disabled { background-color: #dadce0; color: #80868b; cursor: not-allowed; }
+      .footer-links {
+        margin-top: 24px;
+        padding-top: 16px;
+        border-top: 1px solid #e8eaed;
+        text-align: center;
+      }
+      .footer-links a {
+        font-size: 13px;
+        color: #5f6368;
+        text-decoration: none;
+      }
+      .footer-links a:hover { text-decoration: underline; }
     </style>
   </head>
   <body>
@@ -106,23 +129,25 @@
       </div>
 
       <label for="reasonSelect">Reason for Check-In</label>
-      <select id="reasonSelect" onchange="toggleLogButton()" disabled>
+      <select id="reasonSelect" onchange="onReasonChange()" disabled>
         <option value="">Sign in to load reasons...</option>
       </select>
+      <div id="reasonDescription" class="reason-desc"></div>
 
       <button id="logBtn" class="primary-btn" onclick="recordLocation()" disabled>Log My Location</button>
 
       <label for="resultBox">Latest Check-In Status</label>
       <input type="text" id="resultBox" readonly placeholder="Postcode and count will appear here...">
-      <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid #e8eaed; text-align: center;">
-      <a href="privacy.html" style="font-size: 13px; color: #5f6368; text-decoration: none;">Privacy Statement</a>
-</div>
 
+      <div class="footer-links">
+        <a href="privacy.html">Privacy Statement</a>
+      </div>
     </div>
 
     <script>
       let userIdToken = null;
       let isAuthorized = false;
+      let reasonDescriptions = {};
 
       function getSavedValidToken() {
         const token = localStorage.getItem(APP_CONFIG.STORAGE_KEY);
@@ -170,14 +195,26 @@
         }
       }
 
-      function toggleLogButton() {
+      function onReasonChange() {
         const reasonVal = document.getElementById('reasonSelect').value;
+        const descBox = document.getElementById('reasonDescription');
+        const descText = reasonDescriptions[reasonVal] || "";
+
+        if (reasonVal && descText) {
+          descBox.textContent = descText;
+          descBox.style.display = "block";
+        } else {
+          descBox.textContent = "";
+          descBox.style.display = "none";
+        }
+
         document.getElementById('logBtn').disabled = !(isAuthorized && reasonVal !== "");
       }
 
       function signOut() {
         userIdToken = null;
         isAuthorized = false;
+        reasonDescriptions = {};
         localStorage.removeItem(APP_CONFIG.STORAGE_KEY);
         if (window.google && google.accounts) {
           google.accounts.id.disableAutoSelect();
@@ -194,6 +231,10 @@
         const select = document.getElementById('reasonSelect');
         select.innerHTML = '<option value="">Sign in to load reasons...</option>';
         select.disabled = true;
+
+        const descBox = document.getElementById('reasonDescription');
+        descBox.textContent = "";
+        descBox.style.display = "none";
 
         document.getElementById('logBtn').disabled = true;
         document.getElementById('resultBox').value = "";
@@ -224,7 +265,7 @@
         statusDiv.textContent = "Restoring session & loading reasons...";
         isAuthorized = false;
         select.disabled = true;
-        toggleLogButton();
+        onReasonChange();
 
         try {
           const res = await callAppsScript({
@@ -239,15 +280,23 @@
             statusDiv.className = "status approved";
             statusDiv.textContent = "Authorised as: " + res.email;
 
+            reasonDescriptions = {};
             select.innerHTML = '<option value="">-- Select a reason --</option>';
-            (res.reasons || []).forEach(r => {
+            
+            (res.reasons || []).forEach(item => {
+              // Support both { reason, description } objects and plain strings
+              const rName = typeof item === "object" ? item.reason : item;
+              const rDesc = typeof item === "object" ? item.description : "";
+              reasonDescriptions[rName] = rDesc;
+
               const opt = document.createElement('option');
-              opt.value = r;
-              opt.textContent = r;
+              opt.value = rName;
+              opt.textContent = rName;
               select.appendChild(opt);
             });
+
             select.disabled = false;
-            toggleLogButton();
+            onReasonChange();
           } else {
             localStorage.removeItem(APP_CONFIG.STORAGE_KEY);
             statusDiv.className = "status denied";
@@ -280,7 +329,7 @@
 
         if (!navigator.geolocation) {
           box.value = "Geolocation is not supported by your browser.";
-          toggleLogButton();
+          onReasonChange();
           return;
         }
 
@@ -315,15 +364,15 @@
             } else {
               box.value = `Postcode: ${res.postcode} | Entries: ${res.count}`;
             }
-            toggleLogButton();
+            onReasonChange();
 
           } catch (error) {
             box.value = "Error: " + error.message;
-            toggleLogButton();
+            onReasonChange();
           }
         }, (error) => {
           box.value = "Location access denied or unavailable.";
-          toggleLogButton();
+          onReasonChange();
         }, { enableHighAccuracy: true, timeout: 10000 });
       }
     </script>
