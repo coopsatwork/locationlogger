@@ -41,7 +41,7 @@
         padding-bottom: 20px;
         border-bottom: 1px solid #e8eaed;
       }
-      .status { font-size: 13px; color: #5f6368; margin-top: 12px; line-height: 1.4; }
+      .status { font-size: 13px; color: #5f6368; margin-top: 8px; line-height: 1.4; }
       .denied { color: #d93025; font-weight: 600; }
       .approved { color: #188038; font-weight: 600; }
       .signout-link {
@@ -96,11 +96,11 @@
     <div class="card">
       <h1>Location Check-In</h1>
       <p class="subtitle">Sign in with your approved Google account to log your current UK postcode.</p>
-      <a href="map.html" target="_blank" class="map-link">View Check-In Map ↗</a>
+      <a href="map.html" class="map-link">View Check-In Map →</a>
 
       <div class="auth-section">
         <div id="googleBtnContainer"></div>
-        <div class="status" id="userStatus">Please sign in with your Google account above.</div>
+        <div class="status" id="userStatus">Checking sign-in status...</div>
         <button id="signOutBtn" class="signout-link" style="display:none;" onclick="signOut()">Sign out / Switch account</button>
       </div>
 
@@ -115,18 +115,36 @@
       <input type="text" id="resultBox" readonly placeholder="Postcode and count will appear here...">
     </div>
 
-    <script>
+    <script>      
+      
       // 1. Replace with the prefix of your Google Cloud OAuth Client ID (before .apps.googleusercontent.com)
       const CLIENT_ID_PREFIX = "342927820046-onl0i1f8nu8km5mpdfrdoaiurke255pu";
       
       // 2. Replace with the deployment ID from your Apps Script URL (the long string between /s/ and /exec)
       const APPS_SCRIPT_DEPLOYMENT_ID = "AKfycbyJB2oDnYTmGQ_qWUR187Xn2uNwXuFBJwqKlTa-RX-M_JV8Gl81RJWSE5Qja5PrPI2E";
-
+      
       const CLIENT_ID = CLIENT_ID_PREFIX + ".apps.googleusercontent.com";
       const WEB_APP_URL = "https://" + "script." + "google.com" + "/macros/s/" + APPS_SCRIPT_DEPLOYMENT_ID + "/exec";
+      const STORAGE_KEY = "uk_logger_id_token";
       
       let userIdToken = null;
       let isAuthorized = false;
+
+      // Check if a saved JWT token is still valid (not expired)
+      function getSavedValidToken() {
+        const token = localStorage.getItem(STORAGE_KEY);
+        if (!token) return null;
+        try {
+          const payload = JSON.parse(atob(token.split('.')[1]));
+          const nowInSeconds = Math.floor(Date.now() / 1000);
+          // Keep a 60-second buffer before expiry
+          if (payload.exp && payload.exp > (nowInSeconds + 60)) {
+            return token;
+          }
+        } catch (e) {}
+        localStorage.removeItem(STORAGE_KEY);
+        return null;
+      }
 
       window.onload = function() {
         const gsiScript = document.createElement('script');
@@ -135,19 +153,31 @@
         gsiScript.defer = true;
         gsiScript.onload = initGoogleSignIn;
         document.head.appendChild(gsiScript);
+
+        // If we already have a valid token in localStorage, verify and restore session immediately
+        const savedToken = getSavedValidToken();
+        if (savedToken) {
+          verifySession(savedToken);
+        } else {
+          document.getElementById('userStatus').textContent = "Please sign in with your Google account above.";
+        }
       };
 
       function initGoogleSignIn() {
         google.accounts.id.initialize({
           client_id: CLIENT_ID,
           callback: handleCredentialResponse,
-          auto_select: false
+          auto_select: true
         });
 
-        google.accounts.id.renderButton(
-          document.getElementById("googleBtnContainer"),
-          { theme: "outline", size: "large", width: "372" }
-        );
+        // Only show the sign-in button if there is no active valid token
+        if (!getSavedValidToken()) {
+          google.accounts.id.renderButton(
+            document.getElementById("googleBtnContainer"),
+            { theme: "outline", size: "large", width: "372" }
+          );
+          google.accounts.id.prompt();
+        }
       }
 
       function toggleLogButton() {
@@ -158,7 +188,15 @@
       function signOut() {
         userIdToken = null;
         isAuthorized = false;
-        google.accounts.id.disableAutoSelect();
+        localStorage.removeItem(STORAGE_KEY);
+        if (window.google && google.accounts) {
+          google.accounts.id.disableAutoSelect();
+          google.accounts.id.renderButton(
+            document.getElementById("googleBtnContainer"),
+            { theme: "outline", size: "large", width: "372" }
+          );
+        }
+        document.getElementById('googleBtnContainer').style.display = "block";
         document.getElementById('userStatus').className = "status";
         document.getElementById('userStatus').textContent = "Signed out. Please sign in above.";
         document.getElementById('signOutBtn').style.display = "none";
@@ -179,14 +217,21 @@
         return await response.json();
       }
 
-      async function handleCredentialResponse(response) {
-        userIdToken = response.credential;
+      function handleCredentialResponse(response) {
+        localStorage.setItem(STORAGE_KEY, response.credential);
+        verifySession(response.credential);
+      }
+
+      async function verifySession(token) {
+        userIdToken = token;
         const statusDiv = document.getElementById('userStatus');
         const select = document.getElementById('reasonSelect');
         const signOutBtn = document.getElementById('signOutBtn');
+        const btnContainer = document.getElementById('googleBtnContainer');
         
+        btnContainer.style.display = "none";
         statusDiv.className = "status";
-        statusDiv.textContent = "Checking authorisation...";
+        statusDiv.textContent = "Restoring session & loading reasons...";
         isAuthorized = false;
         select.disabled = true;
         toggleLogButton();
@@ -204,7 +249,6 @@
             statusDiv.className = "status approved";
             statusDiv.textContent = "Authorised as: " + res.email;
 
-            // Populate the reason dropdown
             select.innerHTML = '<option value="">-- Select a reason --</option>';
             (res.reasons || []).forEach(r => {
               const opt = document.createElement('option');
@@ -215,6 +259,7 @@
             select.disabled = false;
             toggleLogButton();
           } else {
+            localStorage.removeItem(STORAGE_KEY);
             statusDiv.className = "status denied";
             statusDiv.textContent = res.error || "Access denied.";
           }
@@ -229,8 +274,11 @@
         const box = document.getElementById('resultBox');
         const selectedReason = document.getElementById('reasonSelect').value;
         
-        if (!userIdToken || !isAuthorized) {
-          box.value = "Please sign in first.";
+        // Re-check expiry right before logging
+        const activeToken = getSavedValidToken();
+        if (!activeToken || !isAuthorized) {
+          box.value = "Session expired. Please sign in again.";
+          signOut();
           return;
         }
         if (!selectedReason) {
@@ -266,7 +314,7 @@
 
             const res = await callAppsScript({
               action: "log",
-              idToken: userIdToken,
+              idToken: activeToken,
               lat: lat,
               lng: lng,
               postcode: postcode,
